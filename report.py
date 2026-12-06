@@ -1,0 +1,140 @@
+"""PDF report generation using ReportLab."""
+
+import io
+import datetime
+from reportlab.lib.pagesizes import A4
+from reportlab.lib import colors
+from reportlab.lib.units import cm
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+    HRFlowable
+)
+from reportlab.lib.enums import TA_LEFT, TA_CENTER
+
+
+def generate_pdf_report(
+    username: str,
+    snippet_name: str,
+    language: str,
+    code: str,
+    review: dict,
+    score: float,
+    breakdown: dict,
+    suggestions: list,
+) -> bytes:
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(
+        buf,
+        pagesize=A4,
+        rightMargin=2*cm, leftMargin=2*cm,
+        topMargin=2*cm,   bottomMargin=2*cm,
+    )
+
+    styles = getSampleStyleSheet()
+
+    # Custom styles
+    title_style = ParagraphStyle(
+        "TitleStyle",
+        parent=styles["Title"],
+        fontSize=22, textColor=colors.HexColor("#0d1117"),
+        spaceAfter=4,
+    )
+    h2_style = ParagraphStyle(
+        "H2Style",
+        parent=styles["Heading2"],
+        fontSize=14, textColor=colors.HexColor("#238636"),
+        spaceBefore=12, spaceAfter=4,
+    )
+    body_style = ParagraphStyle(
+        "BodyStyle",
+        parent=styles["Normal"],
+        fontSize=10, leading=14,
+    )
+    code_style = ParagraphStyle(
+        "CodeStyle",
+        parent=styles["Code"],
+        fontSize=8, leading=12,
+        backColor=colors.HexColor("#f6f8fa"),
+        leftIndent=10, rightIndent=10,
+        borderPad=4,
+    )
+
+    elements = []
+
+    # ── Header ────────────────────────────────────────────────────────────────
+    elements.append(Paragraph("🤖 AI-Based Code Reviewer", title_style))
+    elements.append(Paragraph("Automated Code Quality Report", styles["Normal"]))
+    elements.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#238636"), spaceAfter=8))
+
+    # Meta table
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    meta = [
+        ["Reviewer:", username],
+        ["Snippet:", snippet_name],
+        ["Language:", language],
+        ["Generated:", now],
+        ["Overall Score:", f"{score} / 10"],
+    ]
+    meta_table = Table(meta, colWidths=[4*cm, 12*cm])
+    meta_table.setStyle(TableStyle([
+        ("FONTNAME",  (0,0), (0,-1), "Helvetica-Bold"),
+        ("FONTSIZE",  (0,0), (-1,-1), 10),
+        ("TEXTCOLOR", (0,0), (0,-1), colors.HexColor("#555555")),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 4),
+    ]))
+    elements.append(meta_table)
+    elements.append(Spacer(1, 12))
+
+    # ── Score Breakdown ───────────────────────────────────────────────────────
+    elements.append(Paragraph("Score Breakdown", h2_style))
+    score_data = [["Dimension", "Score"]] + [[k, f"{v}/10"] for k, v in breakdown.items()]
+    score_table = Table(score_data, colWidths=[8*cm, 8*cm])
+    score_table.setStyle(TableStyle([
+        ("BACKGROUND",  (0,0), (-1,0), colors.HexColor("#238636")),
+        ("TEXTCOLOR",   (0,0), (-1,0), colors.white),
+        ("FONTNAME",    (0,0), (-1,0), "Helvetica-Bold"),
+        ("FONTSIZE",    (0,0), (-1,-1), 10),
+        ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.HexColor("#f6f8fa"), colors.white]),
+        ("GRID",        (0,0), (-1,-1), 0.5, colors.HexColor("#dddddd")),
+        ("BOTTOMPADDING",(0,0), (-1,-1), 5),
+        ("TOPPADDING",  (0,0), (-1,-1), 5),
+        ("ALIGN",       (1,0), (1,-1), "CENTER"),
+    ]))
+    elements.append(score_table)
+    elements.append(Spacer(1, 12))
+
+    # ── Review Details ────────────────────────────────────────────────────────
+    elements.append(Paragraph("Review Details", h2_style))
+    for label, key in [("🐛 Bugs / Issues", "bugs"), ("🔒 Security", "security"),
+                        ("⚡ Efficiency", "efficiency"), ("📖 Readability", "readability")]:
+        elements.append(Paragraph(f"<b>{label}:</b> {review[key]}", body_style))
+        elements.append(Spacer(1, 4))
+
+    # ── Suggestions ───────────────────────────────────────────────────────────
+    if suggestions:
+        elements.append(Paragraph("Smart Suggestions", h2_style))
+        for i, s in enumerate(suggestions, 1):
+            elements.append(Paragraph(f"{i}. {s}", body_style))
+            elements.append(Spacer(1, 3))
+
+    # ── Code Snippet ──────────────────────────────────────────────────────────
+    elements.append(Paragraph("Code Snapshot (first 60 lines)", h2_style))
+    snippet_lines = code.splitlines()[:60]
+    snippet_text  = "\n".join(snippet_lines)
+    # Escape XML chars
+    snippet_text  = snippet_text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    elements.append(Paragraph(f"<font name='Courier' size='7'>{snippet_text}</font>", body_style))
+
+    # ── Footer ────────────────────────────────────────────────────────────────
+    elements.append(Spacer(1, 20))
+    elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.grey))
+    elements.append(Paragraph(
+        "Generated by AI-Based Code Reviewer | Industrial Oriented Mini Project",
+        ParagraphStyle("Footer", parent=styles["Normal"], fontSize=8,
+                       textColor=colors.grey, alignment=TA_CENTER)
+    ))
+
+    doc.build(elements)
+    buf.seek(0)
+    return buf.read()
